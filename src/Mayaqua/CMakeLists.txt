@@ -16,13 +16,26 @@ set_target_properties(mayaqua
   RUNTIME_OUTPUT_DIRECTORY "${BUILD_DIRECTORY}"
 )
 
-find_package(OpenSSL REQUIRED)
+if(NOT OPENSSL_FOUND OR NOT TARGET OpenSSL::SSL)
+  find_package(OpenSSL REQUIRED)
+endif()
 
-if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3")
-  set(OQS_ENABLE ON CACHE BOOL "By setting this to OFF, Open Quantum Safe algorithms will not be built in")
+if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0.0")
+  if(OPENSSL_VERSION VERSION_GREATER_EQUAL "3.5.0")
+    # OpenSSL >= 3.5 natively provides NIST standard post-quantum algorithms such as
+    # ML-KEM, X25519MLKEM768, so oqs-provider is not needed by default.
+    set(_OQS_ENABLE_DEFAULT OFF)
+  else()
+    set(_OQS_ENABLE_DEFAULT ON)
+  endif()
+  set(OQS_ENABLE ${_OQS_ENABLE_DEFAULT} CACHE BOOL "By setting this to OFF, liboqs and oqs-provider will not be built in (defaults to OFF with OpenSSL >= 3.5)")
+  if(NOT OQS_ENABLE AND OPENSSL_VERSION VERSION_GREATER_EQUAL "3.5.0")
+    message(STATUS "OpenSSL ${OPENSSL_VERSION} provides post-quantum algorithms natively, not using oqs-provider")
+  endif()
 else()
-  # Disable oqsprovider when OpenSSL version < 3
+  # oqs-provider requires OpenSSL 3.0 or later
   set(OQS_ENABLE OFF)
+  message(WARNING "OpenSSL ${OPENSSL_VERSION} supports neither oqs-provider nor post-quantum algorithms, only traditional algorithms are available")
 endif()
 
 if(OQS_ENABLE)
@@ -49,6 +62,11 @@ if(OQS_ENABLE)
   set(OQS_ENABLE_SIG_UOV OFF)
   set(OQS_ENABLE_SIG_SNOVA OFF)
   set(OQS_ENABLE_SIG_SLH_DSA OFF)
+  set(OQS_ENABLE_SIG_FAEST OFF)
+  set(OQS_ENABLE_SIG_MQOM OFF)
+  set(OQS_ENABLE_SIG_QRUOV OFF)
+  set(OQS_ENABLE_SIG_SDITH OFF)
+  set(OQS_ENABLE_SIG_SQISIGN OFF)
 
   add_subdirectory(3rdparty/liboqs)
   add_subdirectory(3rdparty/oqs-provider)
@@ -90,9 +108,10 @@ target_include_directories(mayaqua PUBLIC ${OPENSSL_INCLUDE_DIR})
 target_link_libraries(mayaqua
   PRIVATE
     libhamcore
-    OpenSSL::SSL
     OpenSSL::Crypto
     ZLIB::ZLIB
+  PUBLIC
+    OpenSSL::SSL
 )
 
 if(WIN32)
@@ -121,6 +140,11 @@ endif()
 if(UNIX)
   find_package(Threads REQUIRED)
 
+  if(ANDROID)
+    # __android_log_print (Mayaqua's PrintStr path)
+    target_link_libraries(mayaqua PRIVATE log)
+  endif()
+
   # In some cases libiconv is not included in libc
   find_library(LIB_ICONV iconv)
 
@@ -140,7 +164,7 @@ if(UNIX)
   elseif(${CMAKE_SYSTEM_NAME} STREQUAL "FreeBSD" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(amd64|i386)")
     message("cpu_features is not available on FreeBSD/${CMAKE_SYSTEM_PROCESSOR}")
     add_definitions(-DSKIP_CPU_FEATURES)
-  elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin" AND NOT CMAKE_SYSTEM_NAME MATCHES "^(arm64|x86_64)")
+  elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin" AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|x86_64)")
     # macOS runs only on Intel or ARM architecrues, should not reach here
     add_definitions(-DSKIP_CPU_FEATURES)
   elseif(${CMAKE_SYSTEM_NAME} STREQUAL "SunOS" OR ${CMAKE_SYSTEM_NAME} STREQUAL "OpenBSD")

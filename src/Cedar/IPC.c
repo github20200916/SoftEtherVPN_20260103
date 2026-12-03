@@ -294,6 +294,21 @@ IPC *NewIPC(CEDAR *cedar, char *client_name, char *postfix, char *hubname, char 
 
 	err = *error_code = ERR_INTERNAL_ERROR;
 
+	// A password must not introduce an EAP object not supplied by the caller.
+	// Compare the decoded address without dereferencing it.
+	if (StartWith(password, IPC_PASSWORD_MSCHAPV2_TAG))
+	{
+		IPC_MSCHAP_V2_AUTHINFO mschap;
+
+		if (ParseAndExtractMsChapV2InfoFromPassword(&mschap, password) == false ||
+			mschap.MsChapV2_EapClient != eap_client)
+		{
+			*error_code = ERR_AUTH_FAILED;
+
+			return NULL;
+		}
+	}
+
 	a = GetInProcListeningSock(cedar);
 	if (a == NULL)
 	{
@@ -566,6 +581,9 @@ IPC *NewIPCBySock(CEDAR *cedar, SOCK *s, void *mac_address)
 
 	ipc->Sock = s;
 	AddRef(s->ref);
+
+	// Initialize to pass the validity check on the source IP address performed by IPCSendIPv4()
+	ZeroIP4(&ipc->ClientIPAddress);
 
 	Copy(ipc->MacAddress, mac_address, 6);
 
@@ -2367,6 +2385,10 @@ void IPCIPv6AddRouterPrefixes(IPC *ipc, ICMPV6_OPTION_LIST *recvPrefix, UCHAR *m
 				{
 					Zero(newRA->RouterLinkLayerAddress, 6);
 				}
+				// Keep the flag byte of the option this entry was built from: whether the
+				// prefix may be used to form an address is the router's decision, not ours
+				// (see PrefixFlags in IPC.h).
+				newRA->PrefixFlags = recvPrefix->Prefix[i]->Flags;
 				Add(ipc->IPv6RouterAdvs, newRA);
 			}
 		}

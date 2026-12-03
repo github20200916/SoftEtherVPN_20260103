@@ -5429,7 +5429,7 @@ void ClientUploadNoop(CONNECTION *c)
 	}
 
 	p = PackError(0);
-	PackAddInt(p, "noop", 1);
+	PackAddInt(p, "noop", NOOP);
 	(void)HttpClientSend(c->FirstSock, p);
 	FreePack(p);
 
@@ -5438,6 +5438,24 @@ void ClientUploadNoop(CONNECTION *c)
 	{
 		FreePack(p);
 	}
+}
+
+void ServerUploadNoop(CONNECTION *c)
+{
+	PACK *p;
+	// Validate arguments
+	if (c == NULL)
+	{
+		return;
+	}
+
+	p = PackError(0);
+	PackAddInt(p, "noop", NOOP_IGNORE);
+	(void)HttpServerSend(c->FirstSock, p);
+	FreePack(p);
+
+	// Client can't re-respond to an HTTP "response" 
+	// so we don't wait for it on the server side
 }
 
 // Add client version information to the PACK
@@ -6306,7 +6324,14 @@ SOCK *ClientConnectGetSocket(CONNECTION *c, bool additional_connect)
 		{
 			// Mode to connect with R-UDP directly without using NAT-T server when using UDP
 			IP ip;
-			if (StrToIP(&ip, hostname))
+			bool resolved = StrToIP(&ip, hostname);
+
+			if (resolved == false)
+			{
+				resolved = GetIPEx(&ip, hostname, 0, cancel_flag);
+			}
+
+			if (resolved)
 			{
 				sock = NewRUDPClientDirect(VPN_RUDP_SVC_NAME, &ip, o->PortUDP, &nat_t_err,
 					TIMEOUT_TCP_PORT_CHECK, (bool *)cancel_flag, NULL, NULL, 0, false);
@@ -6315,6 +6340,9 @@ SOCK *ClientConnectGetSocket(CONNECTION *c, bool additional_connect)
 				{
 					StrCpy(sock->UnderlayProtocol, sizeof(sock->UnderlayProtocol), SOCK_UNDERLAY_NAT_T);
 				}
+
+				CopyIP(&resolved_ip, &ip);
+				save_resolved_ip = true;
 			}
 		}
 
